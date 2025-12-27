@@ -46,7 +46,13 @@ class Renderer:
 
     def draw_robot(self, x, y, phi, color, label=""):
         """
-        Draw robot as triangle pointing in heading direction.
+        Draw robot with both unicycle (circle) and differential drive (wheels) representation.
+
+        Shows:
+        - Circle body (unicycle model abstraction)
+        - Two wheels separated by wheelbase L (differential drive physical model)
+        - Axle connecting wheels
+        - Heading arrow
 
         Args:
             x, y: position (meters)
@@ -57,11 +63,82 @@ class Renderer:
         screen_x, screen_y = world_to_screen(x, y)
         radius_pixels = int(ROBOT_RADIUS * PIXELS_PER_METER)
 
-        # Robot body (circle)
+        # Convert robot dimensions to pixels
+        wheelbase_pixels = int(WHEELBASE * PIXELS_PER_METER)
+        wheel_radius_pixels = int(WHEEL_RADIUS * PIXELS_PER_METER)
+
+        # Wheel dimensions (rectangles)
+        wheel_width = wheel_radius_pixels * 2  # Wheel thickness
+        wheel_height = int(wheel_radius_pixels * 3)  # Wheel length (visible part)
+
+        # Axle dimensions
+        axle_width = wheelbase_pixels
+        axle_height = max(3, int(wheelbase_pixels * 0.1))  # Thin axle
+
+        # Calculate wheel positions (perpendicular to heading)
+        # Axle is perpendicular to heading direction
+        # Left wheel is at +L/2 perpendicular to heading (left side when looking forward)
+        # Right wheel is at -L/2 perpendicular to heading (right side when looking forward)
+        half_wheelbase = wheelbase_pixels / 2
+        perp_angle = phi + np.pi / 2  # Perpendicular to heading
+
+        # Left wheel center (90° counterclockwise from heading)
+        left_x = screen_x + int(half_wheelbase * np.cos(perp_angle))
+        left_y = screen_y - int(half_wheelbase * np.sin(perp_angle))
+
+        # Right wheel center (90° clockwise from heading)
+        right_x = screen_x - int(half_wheelbase * np.cos(perp_angle))
+        right_y = screen_y + int(half_wheelbase * np.sin(perp_angle))
+
+        # Draw axle (line connecting wheels, perpendicular to heading)
+        pygame.draw.line(self.screen, (80, 80, 80),
+                        (int(left_x), int(left_y)),
+                        (int(right_x), int(right_y)),
+                        max(2, axle_height))
+
+        # Draw wheels as rotated rectangles using polygon drawing
+        # Each wheel is a rectangle aligned with heading direction
+        def draw_wheel_rect(center_x, center_y, width, height, angle):
+            """Draw a rotated rectangle (wheel) using same math as heading arrow."""
+            # Calculate corner offsets in local coords
+            hw = width / 2  # half width
+            hh = height / 2  # half height
+
+            # Four corners in local coords (before rotation)
+            corners_local = [
+                (-hw, -hh),  # top-left
+                (hw, -hh),   # top-right
+                (hw, hh),    # bottom-right
+                (-hw, hh)    # bottom-left
+            ]
+
+            # Rotate each corner by angle phi and translate to center
+            corners_screen = []
+            for dx, dy in corners_local:
+                # Rotate by angle (same as heading arrow math)
+                rotated_x = dx * np.cos(angle) - dy * np.sin(angle)
+                rotated_y = dx * np.sin(angle) + dy * np.cos(angle)
+                # Translate to screen position (y is flipped in pygame)
+                screen_corner_x = center_x + rotated_x
+                screen_corner_y = center_y - rotated_y  # Negative for screen coords
+                corners_screen.append((int(screen_corner_x), int(screen_corner_y)))
+
+            # Draw filled polygon
+            pygame.draw.polygon(self.screen, (40, 40, 40), corners_screen)
+            # Draw border
+            pygame.draw.polygon(self.screen, (0, 0, 0), corners_screen, 2)
+
+        # Draw left wheel (aligned with heading phi)
+        draw_wheel_rect(left_x, left_y, wheel_width, wheel_height, phi)
+
+        # Draw right wheel (aligned with heading phi)
+        draw_wheel_rect(right_x, right_y, wheel_width, wheel_height, phi)
+
+        # Robot body (circle) - drawn on top for unicycle representation
         pygame.draw.circle(self.screen, color, (screen_x, screen_y), radius_pixels)
         pygame.draw.circle(self.screen, (0, 0, 0), (screen_x, screen_y), radius_pixels, 2)
 
-        # Heading arrow
+        # Heading arrow (on top of everything)
         arrow_length = radius_pixels * 1.5
         end_x = screen_x + int(arrow_length * np.cos(phi))
         end_y = screen_y - int(arrow_length * np.sin(phi))  # Negative for screen coords

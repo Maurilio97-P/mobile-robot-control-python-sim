@@ -28,6 +28,10 @@ ENCODER_NOISE_STD = 1.0   # encoder ticks std deviation
 TICKS_PER_REV = 360       # encoder resolution
 
 # Controller parameters
+# Distance controller mode
+USE_DISTANCE_CONTROLLER = False  # False = constant velocity, True = PD controller
+CONSTANT_VELOCITY = 0.5   # m/s (used when USE_DISTANCE_CONTROLLER = False)
+
 # Distance controller (controls linear velocity v)
 KP_DISTANCE = 0.5         # Proportional gain for distance
 KD_DISTANCE = 0.0         # Derivative gain for distance (damping)
@@ -38,7 +42,7 @@ KI_ANGLE = 0.0            # Integral gain for heading
 KD_ANGLE = 0.5            # Derivative gain for heading
 
 # Goal threshold settings
-USE_GOAL_THRESHOLD = False  # Enable/disable goal threshold (deadband)
+USE_GOAL_THRESHOLD = True  # Enable/disable goal threshold (deadband) - Default ON
 GOAL_THRESHOLD = 0.1      # meters (how close to goal = success)
 ANGLE_THRESHOLD = 0.1     # radians
 

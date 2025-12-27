@@ -47,8 +47,11 @@ class DifferentialDriveRobot:
         # Normalize angle to [-π, π]
         self.state[2] = np.arctan2(np.sin(self.state[2]), np.cos(self.state[2]))
 
-        # Store trajectory
+        # Store trajectory (limit to prevent unbounded growth)
+        from config import TRAJECTORY_LENGTH
         self.trajectory.append(self.state.copy())
+        if len(self.trajectory) > TRAJECTORY_LENGTH:
+            self.trajectory.pop(0)
 
     def get_position(self):
         """Return (x, y) position."""
@@ -153,7 +156,11 @@ class RobotWithOdometry:
         self.odom_state[2] = np.arctan2(np.sin(self.odom_state[2]),
                                        np.cos(self.odom_state[2]))
 
+        # Store odometry trajectory (limit to prevent unbounded growth)
+        from config import TRAJECTORY_LENGTH
         self.odom_trajectory.append(self.odom_state.copy())
+        if len(self.odom_trajectory) > TRAJECTORY_LENGTH:
+            self.odom_trajectory.pop(0)
 
     def get_true_state(self):
         """Return true robot state."""

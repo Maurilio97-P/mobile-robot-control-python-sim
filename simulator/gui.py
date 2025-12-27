@@ -16,6 +16,7 @@ class Slider:
         self.value = initial_val
         self.label = label
         self.dragging = False
+        self.enabled = True  # Can be disabled
 
         # Colors
         self.color_bg = (200, 200, 200)
@@ -23,8 +24,18 @@ class Slider:
         self.color_handle = (50, 100, 200)
         self.color_text = (30, 30, 30)
 
+        # Disabled colors
+        self.color_bg_disabled = (230, 230, 230)
+        self.color_fill_disabled = (180, 180, 180)
+        self.color_handle_disabled = (150, 150, 150)
+        self.color_text_disabled = (120, 120, 120)
+
     def handle_event(self, event):
         """Handle mouse events."""
+        # Ignore events if disabled
+        if not self.enabled:
+            return
+
         if event.type == pygame.MOUSEBUTTONDOWN:
             if self.rect.collidepoint(event.pos):
                 self.dragging = True
@@ -48,26 +59,42 @@ class Slider:
 
     def draw(self, screen, font):
         """Draw the slider."""
+        # Choose colors based on enabled state
+        if self.enabled:
+            bg_color = self.color_bg
+            fill_color = self.color_fill
+            handle_color = self.color_handle
+            text_color = self.color_text
+            border_color = (100, 100, 100)
+        else:
+            bg_color = self.color_bg_disabled
+            fill_color = self.color_fill_disabled
+            handle_color = self.color_handle_disabled
+            text_color = self.color_text_disabled
+            border_color = (180, 180, 180)
+
         # Background
-        pygame.draw.rect(screen, self.color_bg, self.rect, border_radius=5)
+        pygame.draw.rect(screen, bg_color, self.rect, border_radius=5)
 
         # Filled portion
         fill_width = ((self.value - self.min_val) / (self.max_val - self.min_val)) * self.rect.width
         fill_rect = pygame.Rect(self.rect.x, self.rect.y, fill_width, self.rect.height)
-        pygame.draw.rect(screen, self.color_fill, fill_rect, border_radius=5)
+        pygame.draw.rect(screen, fill_color, fill_rect, border_radius=5)
 
         # Border
-        pygame.draw.rect(screen, (100, 100, 100), self.rect, 2, border_radius=5)
+        pygame.draw.rect(screen, border_color, self.rect, 2, border_radius=5)
 
         # Handle (draggable circle)
         handle_x = self.rect.x + fill_width
         handle_y = self.rect.y + self.rect.height // 2
-        pygame.draw.circle(screen, self.color_handle, (int(handle_x), handle_y), 8)
-        pygame.draw.circle(screen, (0, 0, 0), (int(handle_x), handle_y), 8, 2)
+        pygame.draw.circle(screen, handle_color, (int(handle_x), handle_y), 8)
+        pygame.draw.circle(screen, border_color, (int(handle_x), handle_y), 8, 2)
 
-        # Label and value
+        # Label and value (add "DISABLED" suffix if disabled)
         label_text = f"{self.label}: {self.value:.2f}"
-        text_surface = font.render(label_text, True, self.color_text)
+        if not self.enabled:
+            label_text += " (disabled)"
+        text_surface = font.render(label_text, True, text_color)
         screen.blit(text_surface, (self.rect.x, self.rect.y - 20))
 
 
@@ -132,6 +159,9 @@ class ControlPanel:
         self.scroll_offset = 0
         self.content_height = 0
         self.max_scroll = 0
+        self.scrollbar_dragging = False
+        self.scrollbar_width = 12
+        self.scroll_deadzone = 20  # Right margin deadzone for scrolling
 
         self._build_panel()
 
@@ -139,7 +169,8 @@ class ControlPanel:
         """Build all UI elements."""
         panel_x = self.rect.x + 20
         current_y = self.rect.y + 20
-        slider_width = self.rect.width - 40
+        # Leave space for scrollbar on the right
+        slider_width = self.rect.width - 40 - self.scroll_deadzone
 
         # Title
         self.labels.append(("CONTROL PANEL", panel_x, current_y, self.title_font, True))
@@ -167,20 +198,25 @@ class ControlPanel:
         current_y += 10  # Reduced spacing
 
         # === DISTANCE CONTROLLER ===
-        self.labels.append(("Distance Controller (PD):", panel_x, current_y, self.font, True))
-        current_y += 40
+        self.labels.append(("Distance Controller:", panel_x, current_y, self.font, True))
+        current_y += 35
+
+        # Distance controller mode toggle
+        self.distance_mode_button = Button(panel_x, current_y, slider_width, 28, "Constant Velocity Mode: ON", (180, 120, 180))
+        self.distance_mode_button.active = False  # Default: constant velocity (False)
+        current_y += 33
 
         # Goal threshold toggle (distance-based stopping)
-        #self.labels.append(("  Stop at goal threshold:", panel_x, current_y, self.small_font, False))
-        #current_y += 22
-        self.threshold_button = Button(panel_x, current_y, slider_width, 28, "Goal Threshold: OFF", (150, 150, 150))
-        self.threshold_button.active = False  # Default: disabled
+        self.threshold_button = Button(panel_x, current_y, slider_width, 28, "Goal Threshold: ON", (100, 200, 100))
+        self.threshold_button.active = True  # Default: enabled (ON)
         current_y += 50
 
         self.sliders["Kp_dist"] = Slider(panel_x, current_y, slider_width, 15, 0.0, 2.0, 0.5, "Kp_distance")
+        self.sliders["Kp_dist"].enabled = False  # Disabled by default (constant velocity mode)
         current_y += 50
 
         self.sliders["Kd_dist"] = Slider(panel_x, current_y, slider_width, 15, 0.0, 2.0, 0.0, "Kd_distance")
+        self.sliders["Kd_dist"].enabled = False  # Disabled by default (constant velocity mode)
         current_y += 60
 
 
@@ -223,22 +259,50 @@ class ControlPanel:
 
     def handle_event(self, event):
         """Handle events for all widgets."""
-        result = {'mode': None, 'threshold': None}
+        result = {'mode': None, 'threshold': None, 'distance_mode': None}
 
-        # Handle mouse wheel scrolling
-        if event.type == pygame.MOUSEWHEEL:
-            if self.rect.collidepoint(pygame.mouse.get_pos()):
+        mouse_pos = pygame.mouse.get_pos()
+        mouse_x, mouse_y = mouse_pos
+
+        # Check if mouse is in scrollbar area (right side deadzone)
+        scrollbar_x = self.rect.x + self.rect.width - self.scrollbar_width - 4
+        in_scrollbar_zone = (mouse_x >= self.rect.x + self.rect.width - self.scroll_deadzone and
+                             mouse_x <= self.rect.x + self.rect.width and
+                             mouse_y >= self.rect.y and
+                             mouse_y <= self.rect.y + self.rect.height)
+
+        # Handle scrollbar dragging
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if in_scrollbar_zone and self.max_scroll > 0:
+                # Start dragging scrollbar
+                self.scrollbar_dragging = True
+                self._update_scroll_from_mouse(mouse_y)
+
+        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self.scrollbar_dragging = False
+
+        elif event.type == pygame.MOUSEMOTION:
+            if self.scrollbar_dragging:
+                self._update_scroll_from_mouse(mouse_y)
+
+        # Handle mouse wheel scrolling (disabled if dragging scrollbar)
+        if event.type == pygame.MOUSEWHEEL and not self.scrollbar_dragging:
+            if self.rect.collidepoint(mouse_pos):
                 # Scroll up (positive) or down (negative)
                 scroll_speed = 30
                 self.scroll_offset -= event.y * scroll_speed
                 # Clamp scroll offset
                 self.scroll_offset = max(0, min(self.scroll_offset, self.max_scroll))
 
+        # If mouse is in scrollbar zone, don't handle widget events
+        if in_scrollbar_zone:
+            return result
+
         # Offset widgets for event handling (to account for scroll)
         y_offset = -self.scroll_offset
         self._offset_widgets(y_offset)
 
-        # Handle sliders
+        # Handle sliders (only if not in scrollbar zone)
         for slider in self.sliders.values():
             slider.handle_event(event)
 
@@ -251,22 +315,56 @@ class ControlPanel:
                     b.active = False
                 button.active = True
 
+        # Handle distance mode button
+        if self.distance_mode_button.handle_event(event):
+            self.distance_mode_button.active = not self.distance_mode_button.active
+            result['distance_mode'] = self.distance_mode_button.active
+            # Update button text
+            if self.distance_mode_button.active:
+                self.distance_mode_button.text = "PD Controller Mode: ON"
+                self.distance_mode_button.color = (100, 200, 100)
+                # Enable PD sliders
+                self.sliders["Kp_dist"].enabled = True
+                self.sliders["Kd_dist"].enabled = True
+            else:
+                self.distance_mode_button.text = "Constant Velocity Mode: ON"
+                self.distance_mode_button.color = (180, 120, 180)
+                # Disable PD sliders
+                self.sliders["Kp_dist"].enabled = False
+                self.sliders["Kd_dist"].enabled = False
+
         # Handle threshold button
         if self.threshold_button.handle_event(event):
             self.threshold_button.active = not self.threshold_button.active
             result['threshold'] = self.threshold_button.active
             # Update button text
             if self.threshold_button.active:
-                self.threshold_button.label = "Threshold: ON"
+                self.threshold_button.text = "Goal Threshold: ON"
                 self.threshold_button.color = (100, 200, 100)
             else:
-                self.threshold_button.label = "Threshold: OFF"
+                self.threshold_button.text = "Goal Threshold: OFF"
                 self.threshold_button.color = (150, 150, 150)
 
         # Restore widget positions
         self._offset_widgets(-y_offset)
 
         return result
+
+    def _update_scroll_from_mouse(self, mouse_y):
+        """Update scroll position based on mouse Y position (for scrollbar dragging)."""
+        if self.max_scroll <= 0:
+            return
+
+        # Calculate scrollbar track area
+        scrollbar_track_height = self.rect.height - 8
+
+        # Convert mouse Y to scroll position
+        relative_y = mouse_y - self.rect.y - 4
+        relative_y = max(0, min(relative_y, scrollbar_track_height))
+
+        scroll_ratio = relative_y / scrollbar_track_height
+        self.scroll_offset = int(scroll_ratio * self.max_scroll)
+        self.scroll_offset = max(0, min(self.scroll_offset, self.max_scroll))
 
     def draw(self, screen):
         """Draw the control panel with scrolling support."""
@@ -312,8 +410,11 @@ class ControlPanel:
         for slider in self.sliders.values():
             slider.draw(screen, self.font)
 
+        # Draw distance mode button
+        self.distance_mode_button.draw(screen, self.small_font)
+
         # Draw threshold button
-        self.threshold_button.draw(screen, self.font)
+        self.threshold_button.draw(screen, self.small_font)
 
         # Restore widget positions
         self._offset_widgets(-y_offset)
@@ -335,14 +436,16 @@ class ControlPanel:
         for button in self.buttons.values():
             button.rect.y += y_offset
 
+        # Offset distance mode button
+        self.distance_mode_button.rect.y += y_offset
+
         # Offset threshold button
         self.threshold_button.rect.y += y_offset
 
     def _draw_scrollbar(self, screen):
-        """Draw scrollbar indicator."""
+        """Draw interactive scrollbar."""
         # Scrollbar dimensions
-        scrollbar_width = 8
-        scrollbar_x = self.rect.x + self.rect.width - scrollbar_width - 4
+        scrollbar_x = self.rect.x + self.rect.width - self.scrollbar_width - 4
         scrollbar_track_height = self.rect.height - 8
 
         # Calculate scrollbar handle size and position
@@ -352,14 +455,31 @@ class ControlPanel:
         scroll_ratio = self.scroll_offset / self.max_scroll if self.max_scroll > 0 else 0
         handle_y = self.rect.y + 4 + int((scrollbar_track_height - handle_height) * scroll_ratio)
 
-        # Draw scrollbar track
-        track_rect = pygame.Rect(scrollbar_x, self.rect.y + 4,
-                                scrollbar_width, scrollbar_track_height)
-        pygame.draw.rect(screen, (200, 200, 200), track_rect, border_radius=4)
+        # Check if mouse is hovering over scrollbar
+        mouse_x, mouse_y = pygame.mouse.get_pos()
+        in_scrollbar_zone = (mouse_x >= self.rect.x + self.rect.width - self.scroll_deadzone and
+                             mouse_x <= self.rect.x + self.rect.width and
+                             mouse_y >= self.rect.y and
+                             mouse_y <= self.rect.y + self.rect.height)
 
-        # Draw scrollbar handle
-        handle_rect = pygame.Rect(scrollbar_x, handle_y, scrollbar_width, handle_height)
-        pygame.draw.rect(screen, (120, 120, 120), handle_rect, border_radius=4)
+        # Draw scrollbar track (more visible when hovering or dragging)
+        track_rect = pygame.Rect(scrollbar_x, self.rect.y + 4,
+                                self.scrollbar_width, scrollbar_track_height)
+        track_color = (210, 210, 210) if in_scrollbar_zone or self.scrollbar_dragging else (230, 230, 230)
+        pygame.draw.rect(screen, track_color, track_rect, border_radius=6)
+
+        # Draw scrollbar handle (darker when hovering or dragging)
+        handle_rect = pygame.Rect(scrollbar_x, handle_y, self.scrollbar_width, handle_height)
+        if self.scrollbar_dragging:
+            handle_color = (80, 120, 200)  # Blue when dragging
+        elif in_scrollbar_zone:
+            handle_color = (100, 100, 100)  # Dark gray when hovering
+        else:
+            handle_color = (150, 150, 150)  # Light gray normally
+        pygame.draw.rect(screen, handle_color, handle_rect, border_radius=6)
+
+        # Draw subtle border on handle
+        pygame.draw.rect(screen, (80, 80, 80), handle_rect, 1, border_radius=6)
 
     def get_value(self, name):
         """Get current value of a slider."""

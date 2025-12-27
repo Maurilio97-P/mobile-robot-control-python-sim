@@ -117,23 +117,31 @@ class GoToGoalController:
             return 0.0, 0.0
 
         # ===== DISTANCE CONTROLLER (controls v) =====
-        # Proportional term
-        P_dist = self.kp_distance * distance
-        self.distance_P_term = P_dist
+        if config.USE_DISTANCE_CONTROLLER:
+            # PD Controller mode - smooth approach (slows down as it gets closer)
+            # Proportional term
+            P_dist = self.kp_distance * distance
+            self.distance_P_term = P_dist
 
-        # Derivative term (rate of change of distance)
-        if dt > 0:
-            distance_rate = (distance - self.prev_distance) / dt
+            # Derivative term (rate of change of distance)
+            if dt > 0:
+                distance_rate = (distance - self.prev_distance) / dt
+            else:
+                distance_rate = 0.0
+            D_dist = self.kd_distance * (-distance_rate)  # Negative because distance decreasing
+            self.distance_D_term = D_dist
+
+            self.prev_distance = distance
+
+            # Distance controller output
+            v = P_dist + D_dist
+            v = np.clip(v, 0, config.MAX_VELOCITY)
         else:
-            distance_rate = 0.0
-        D_dist = self.kd_distance * (-distance_rate)  # Negative because distance decreasing
-        self.distance_D_term = D_dist
-
-        self.prev_distance = distance
-
-        # Distance controller output
-        v = P_dist + D_dist
-        v = np.clip(v, 0, config.MAX_VELOCITY)
+            # Constant velocity mode - abrupt stop at goal
+            v = config.CONSTANT_VELOCITY
+            # Zero out diagnostic terms for display
+            self.distance_P_term = 0.0
+            self.distance_D_term = 0.0
 
         # ===== HEADING CONTROLLER (PID controls omega) =====
         # Desired heading (angle to goal)

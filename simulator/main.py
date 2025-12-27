@@ -94,6 +94,12 @@ class Simulator:
             if gui_result['mode']:
                 self.switch_mode(gui_result['mode'])
 
+            # Handle distance mode toggle
+            if gui_result['distance_mode'] is not None:
+                config.USE_DISTANCE_CONTROLLER = gui_result['distance_mode']
+                mode = "PD Controller" if config.USE_DISTANCE_CONTROLLER else "Constant Velocity"
+                print(f"Distance mode: {mode}")
+
             # Handle threshold toggle
             if gui_result['threshold'] is not None:
                 config.USE_GOAL_THRESHOLD = gui_result['threshold']
@@ -472,9 +478,13 @@ class Simulator:
 
         info_y += 5
 
-        # ===== DISTANCE CONTROLLER (PD) =====
+        # ===== DISTANCE CONTROLLER =====
         if hasattr(self.controller, 'kp_distance') or self.current_mode == "Hybrid (Auto)":
-            self.renderer.draw_text("DISTANCE CONTROLLER (PD)", info_x, info_y, (0, 150, 100))
+            # Display mode
+            if config.USE_DISTANCE_CONTROLLER:
+                self.renderer.draw_text("DISTANCE CONTROLLER (PD)", info_x, info_y, (0, 150, 100))
+            else:
+                self.renderer.draw_text("DISTANCE CONTROLLER (Constant V)", info_x, info_y, (150, 0, 150))
             info_y += line_height
 
             # Get active controller
@@ -482,19 +492,25 @@ class Simulator:
             if self.current_mode == "Hybrid (Auto)":
                 active_controller = self.controllers["Hybrid (Auto)"].go_to_goal
 
-            kp_dist = self.control_panel.get_value("Kp_dist")
-            kd_dist = self.control_panel.get_value("Kd_dist")
+            if config.USE_DISTANCE_CONTROLLER:
+                # PD Controller mode
+                kp_dist = self.control_panel.get_value("Kp_dist")
+                kd_dist = self.control_panel.get_value("Kd_dist")
 
-            # Show control law
-            if kd_dist > 0.001:
-                self.renderer.draw_text(f"  Law: v = Kp*dist + Kd*d(dist)/dt", info_x, info_y, (80, 80, 80))
+                # Show control law
+                if kd_dist > 0.001:
+                    self.renderer.draw_text(f"  Law: v = Kp*dist + Kd*d(dist)/dt", info_x, info_y, (80, 80, 80))
+                else:
+                    self.renderer.draw_text(f"  Law: v = Kp*dist", info_x, info_y, (80, 80, 80))
+                info_y += line_height
+
+                # Show gains
+                self.renderer.draw_text(f"  Gains: Kp={kp_dist:.2f}, Kd={kd_dist:.2f}", info_x, info_y, (60, 60, 60))
+                info_y += line_height
             else:
-                self.renderer.draw_text(f"  Law: v = Kp*dist", info_x, info_y, (80, 80, 80))
-            info_y += line_height
-
-            # Show gains
-            self.renderer.draw_text(f"  Gains: Kp={kp_dist:.2f}, Kd={kd_dist:.2f}", info_x, info_y, (60, 60, 60))
-            info_y += line_height
+                # Constant velocity mode
+                self.renderer.draw_text(f"  Law: v = {config.CONSTANT_VELOCITY} m/s (constant)", info_x, info_y, (80, 80, 80))
+                info_y += line_height
 
             # Show error and components (if goal-to-goal mode)
             if hasattr(active_controller, 'distance_error'):
@@ -502,14 +518,16 @@ class Simulator:
                 self.renderer.draw_text(f"  Error (distance): {dist_error:.3f} m", info_x, info_y, (60, 60, 60))
                 info_y += line_height
 
-                # Show components
-                P_term = active_controller.distance_P_term
-                D_term = active_controller.distance_D_term
-                self.renderer.draw_text(f"  P-term: {P_term:+.4f} m/s", info_x, info_y, (80, 80, 80))
-                info_y += line_height
-                if kd_dist > 0.001:
-                    self.renderer.draw_text(f"  D-term: {D_term:+.4f} m/s", info_x, info_y, (80, 80, 80))
+                if config.USE_DISTANCE_CONTROLLER:
+                    # Show PD controller components
+                    P_term = active_controller.distance_P_term
+                    D_term = active_controller.distance_D_term
+                    self.renderer.draw_text(f"  P-term: {P_term:+.4f} m/s", info_x, info_y, (80, 80, 80))
                     info_y += line_height
+                    kd_dist = self.control_panel.get_value("Kd_dist")
+                    if kd_dist > 0.001:
+                        self.renderer.draw_text(f"  D-term: {D_term:+.4f} m/s", info_x, info_y, (80, 80, 80))
+                        info_y += line_height
 
                 # Show output
                 self.renderer.draw_text(f"  Output: v = {self.v:+.3f} m/s", info_x, info_y, (60, 60, 60))
